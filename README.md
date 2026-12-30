@@ -112,10 +112,17 @@ To be able to build Docker images with the agent, docker must be installed on th
 
 
 ``` bash
-# Docker install:
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo apt-key add -
-sudo add-apt-repository "deb [arch=$(dpkg --print-architecture)] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable"
-sudo apt-get update -y
+# Docker install (Ubuntu 24.04+ using signed-by keyring, replacing deprecated apt-key):
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | \
+  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
 sudo apt-get install -y docker-ce docker-ce-cli containerd.io
 
 # Docker startup:
@@ -123,22 +130,22 @@ sudo systemctl start docker
 sudo systemctl enable docker
 
 # Get the agent management scripts and make them executable:
-sudo curl -sO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/run.sh
-sudo curl -sO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/stop.sh
-sudo curl -sO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/vmss_monitor.sh
-sudo curl -sO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/ec2_monitor.sh
-sudo chmod +x *.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/run.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/stop.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/vmss_monitor.sh
+sudo curl -fsSLO https://raw.githubusercontent.com/fok666/azure-devops-agent/main/ec2_monitor.sh
+sudo chmod +x run.sh stop.sh vmss_monitor.sh ec2_monitor.sh
 
-# Set the parameters from Azure DevOps:
+# Set the parameters from Azure DevOps (export AZP_TOKEN instead of passing on CLI):
 export AZP_URL="https://dev.azure.com/YOUR_ORG"
 export AZP_TOKEN="xxxxxxxxxxxxxxxxxxxxxxxxxxx"
 export AZP_POOL="YourLinuxAgentPool"
 
-# Start the agents in privileged mode, one agent for each vCPU (default), using the parameters above:
-sudo ./run.sh fok666/azuredevops:latest-full $AZP_URL $AZP_TOKEN $AZP_POOL
+# Start the agents, one agent for each vCPU (default), using the parameters above:
+sudo -E ./run.sh fok666/azuredevops:latest-full "$AZP_URL" "" "$AZP_POOL"
 
 # Or specify a custom number of agents (e.g., 4 agents):
-sudo ./run.sh fok666/azuredevops:latest-full $AZP_URL $AZP_TOKEN $AZP_POOL 4
+sudo -E ./run.sh fok666/azuredevops:latest-full "$AZP_URL" "" "$AZP_POOL" 4
 ```
 
 
@@ -164,11 +171,31 @@ sudo chmod +x /opt/stop.sh
 # For Azure VMSS - check every minute:
 (crontab -l 2>/dev/null; echo "* * * * * /opt/vmss_monitor.sh >> /var/log/vmss_monitor.log 2>&1") | crontab -
 
-# For AWS EC2 Spot - check every 5 seconds:
-(crontab -l 2>/dev/null; echo "* * * * * /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
-(crontab -l 2>/dev/null; echo "* * * * * sleep 5; /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
-(crontab -l 2>/dev/null; echo "* * * * * sleep 10; /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
-(crontab -l 2>/dev/null; echo "* * * * * sleep 15; /opt/ec2_monitor.sh >> /var/log/ec2_monitor.log 2>&1") | crontab -
+# For AWS EC2 Spot - poll every 5 seconds continuously via systemd timer (avoids cron blind spots):
+sudo tee /etc/systemd/system/ec2-spot-monitor.service > /dev/null <<'EOF'
+[Unit]
+Description=AWS EC2 Spot Termination Monitor
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ec2_monitor.sh
+EOF
+
+sudo tee /etc/systemd/system/ec2-spot-monitor.timer > /dev/null <<'EOF'
+[Unit]
+Description=Run EC2 Spot Termination Monitor every 5 seconds
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec=5s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now ec2-spot-monitor.timer
 ```
 
 Both monitor scripts require `curl` and `jq` to be installed.

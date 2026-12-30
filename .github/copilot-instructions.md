@@ -91,7 +91,7 @@ docker buildx build --platform linux/amd64,linux/arm64 --target full \
 ./checkAgentVersion.sh
 
 # Smoke-test tools inside a running container
-docker exec <CONTAINER> /test-tools.sh
+docker exec <CONTAINER> /azp/test-tools.sh
 ```
 
 ## Architecture Patterns & Coding Standards

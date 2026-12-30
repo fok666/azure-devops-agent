@@ -16,6 +16,6 @@
 - Run the agent as a non-root user if possible, though Azure Agents often require root for Docker-in-Docker.
 - Ensure `start.sh` handles signals (SIGINT/SIGTERM) correctly to deregister the agent gracefully.
 
-## Azure Deviops Specifics
+## Azure DevOps Specifics
 - Ensure the agent capabilities are clearly defined or discovered.
 - Verify required tools (git, curl, jq) are installed in the Dockerfile.
