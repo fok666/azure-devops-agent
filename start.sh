@@ -1,35 +1,56 @@
 #!/bin/bash
 set -e
 
-if [ -z "$AZP_URL" ]; then
+if [ -z "${AZP_URL:-}" ]; then
   echo 1>&2 "error: missing AZP_URL environment variable"
   exit 1
 fi
 
-if [ -z "$AZP_TOKEN_FILE" ]; then
-  if [ -z "$AZP_TOKEN" ]; then
+CREATED_TOKEN_FILE=false
+if [ -z "${AZP_TOKEN_FILE:-}" ]; then
+  if [ -z "${AZP_TOKEN:-}" ]; then
     echo 1>&2 "error: missing AZP_TOKEN environment variable"
     exit 1
   fi
 
   AZP_TOKEN_FILE=/azp/.token
-  echo -n "$AZP_TOKEN" > "$AZP_TOKEN_FILE"
+  (
+    umask 077
+    printf '%s' "$AZP_TOKEN" > "$AZP_TOKEN_FILE"
+  )
+  CREATED_TOKEN_FILE=true
 fi
 
 unset AZP_TOKEN
 
-if [ -n "$AZP_WORK" ]; then
+if [ -n "${AZP_WORK:-}" ]; then
   mkdir -p "$AZP_WORK"
 fi
 
-export AGENT_ALLOW_RUNASROOT="1"
+CLEANUP_DONE=false
+AGENT_PID=""
+
+print_header() {
+  local lightcyan='\033[1;36m'
+  local nocolor='\033[0m'
+  echo -e "${lightcyan}$1${nocolor}"
+}
 
 cleanup() {
-  if [ -e config.sh ]; then
+  if [ "$CLEANUP_DONE" = true ]; then
+    return 0
+  fi
+  CLEANUP_DONE=true
+
+  if [ -n "$AGENT_PID" ] && kill -0 "$AGENT_PID" 2>/dev/null; then
+    kill -TERM "$AGENT_PID" 2>/dev/null || true
+    wait "$AGENT_PID" 2>/dev/null || true
+  fi
+
+  if [ -e config.sh ] && [ -f "$AZP_TOKEN_FILE" ]; then
     print_header "Cleanup. Removing Azure Pipelines agent..."
 
-    # If the agent has some running jobs, the configuration removal process will fail.
-    # So, give it some time to finish the job.
+    # If the agent has running jobs, configuration removal will fail; retry until idle.
     while true; do
       ./config.sh remove --unattended --auth PAT --token "$(cat "$AZP_TOKEN_FILE")" && break
 
@@ -37,17 +58,16 @@ cleanup() {
       sleep 30
     done
   fi
-}
 
-print_header() {
-  lightcyan='\033[1;36m'
-  nocolor='\033[0m'
-  echo -e "${lightcyan}$1${nocolor}"
+  if [ "$CREATED_TOKEN_FILE" = true ] && [ -f "$AZP_TOKEN_FILE" ]; then
+    rm -f "$AZP_TOKEN_FILE"
+  fi
 }
 
 # Let the agent ignore the token env variables
 export VSO_AGENT_IGNORE=AZP_TOKEN,AZP_TOKEN_FILE
 
+# shellcheck source=/dev/null
 source ./env.sh
 
 print_header "1. Configuring Azure Pipelines agent..."
@@ -68,6 +88,8 @@ trap 'cleanup; exit 0' EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
-# To be aware of TERM and INT signals call run.sh
-# Running it with the --once flag at the end will shut down the agent after the build is executed
-./run.sh "$@"
+# Run in background + wait so Bash can handle SIGTERM/SIGINT traps during docker stop.
+# Running with --once at the end will shut down the agent after one job is executed.
+./run.sh "$@" &
+AGENT_PID=$!
+wait "$AGENT_PID"

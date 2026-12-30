@@ -1,37 +1,34 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 # Azure DevOps Agent Stop Script
-# Gracefully stops and removes all Azure DevOps agent containers
+# Gracefully stops and removes all Azure DevOps agent containers in parallel
 
 echo "Stopping Azure DevOps agents..."
 echo ""
 
-# Get list of running agent containers
-AGENT_CONTAINERS=$(docker ps --filter "name=azp-agent-" --format "{{.Names}}" | sort)
+# Collect all agent containers (running or stopped) with exact name prefix
+AGENT_CONTAINERS=()
+while IFS= read -r name; do
+  [ -n "$name" ] && AGENT_CONTAINERS+=("$name")
+done < <(docker ps -a --filter "name=^/azp-agent-" --format "{{.Names}}" | sort)
 
-if [ -z "$AGENT_CONTAINERS" ]; then
-  echo "No running Azure DevOps agent containers found."
+if [ "${#AGENT_CONTAINERS[@]}" -eq 0 ]; then
+  echo "No Azure DevOps agent containers found."
   exit 0
 fi
 
-CONTAINER_COUNT=$(echo "$AGENT_CONTAINERS" | wc -l | tr -d ' ')
-echo "Found $CONTAINER_COUNT agent container(s)"
+echo "Found ${#AGENT_CONTAINERS[@]} agent container(s): ${AGENT_CONTAINERS[*]}"
 echo ""
 
-# Stop each agent gracefully
-for CONTAINER_NAME in $AGENT_CONTAINERS; do
-  echo "Stopping $CONTAINER_NAME..."
-  
-  # Try graceful shutdown first (agent will unregister itself via start.sh cleanup)
-  docker stop -t 30 "$CONTAINER_NAME" > /dev/null 2>&1 || true
-  
-  # Remove the container
-  docker rm "$CONTAINER_NAME" > /dev/null 2>&1 || true
-  
-  echo "  $CONTAINER_NAME stopped and removed"
-done
+# Stop all containers in parallel so multi-agent VMs complete within spot/VMSS termination windows
+echo "Sending graceful stop signal (30s timeout)..."
+docker stop -t 30 "${AGENT_CONTAINERS[@]}" > /dev/null 2>&1 || true
+
+# Remove all containers
+echo "Removing agent containers..."
+docker rm -f "${AGENT_CONTAINERS[@]}" > /dev/null 2>&1 || true
 
 echo ""
-echo "All Azure DevOps agents stopped successfully!"
+echo "All Azure DevOps agents stopped and removed successfully!"
 exit 0

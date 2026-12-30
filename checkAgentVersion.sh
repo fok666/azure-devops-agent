@@ -1,4 +1,7 @@
 #!/bin/bash
+set -euo pipefail
 
 # Check latest agent release version
-curl -sSI "https://github.com/microsoft/azure-pipelines-agent/releases/latest" | grep "^location:" | grep -Eo "[0-9]+[.][0-9]+[.][0-9]+"
+curl -fsSI "https://github.com/microsoft/azure-pipelines-agent/releases/latest" \
+  | grep -i "^location:" \
+  | grep -Eo "[0-9]+\.[0-9]+\.[0-9]+"
