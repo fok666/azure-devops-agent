@@ -1,0 +1,16 @@
+# Git and CI metadata
+.git
+.gitignore
+.github
+.gemini
+
+# Documentation
+*.md
+LICENSE
+
+# Host-only scripts (not copied into container images)
+run.sh
+stop.sh
+ec2_monitor.sh
+vmss_monitor.sh
+checkAgentVersion.sh

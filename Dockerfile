@@ -21,6 +21,8 @@ LABEL org.opencontainers.image.base.version="26.04"
 
 USER root
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 # To make it easier for build and release pipelines to run apt-get,
 # configure apt to not require confirmation (assume the -y argument by default)
 ENV DEBIAN_FRONTEND=noninteractive
@@ -48,7 +50,7 @@ RUN echo "APT::Get::Assume-Yes \"true\";" > /etc/apt/apt.conf.d/90assumeyes \
     libunwind8 \
     libxcb1 \
     libnss3 \
-    libssl-dev\
+    libssl-dev \
     libssl3 \
     liblttng-ust-common1t64 \
     liblttng-ust-ctl6 \
@@ -58,15 +60,17 @@ RUN echo "APT::Get::Assume-Yes \"true\";" > /etc/apt/apt.conf.d/90assumeyes \
     libfile-fcntllock-perl \
     libfile-fnmatch-perl \
     liblocale-gettext-perl \
-    && apt-get upgrade \
-    && apt clean \
+    && apt-get upgrade -y \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Azure DevOps Agent - shared across ALL profiles
+# Create agent user and install Azure DevOps Agent - shared across ALL profiles
 WORKDIR /azp
-RUN AGENT_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x64" || echo "arm64") && \
-    curl -LsS "https://download.agent.dev.azure.com/agent/${AGENT_VERSION}/vsts-agent-linux-${AGENT_ARCH}-${AGENT_VERSION}.tar.gz" | tar -xz \
-    && ./bin/installdependencies.sh
+RUN useradd -m -d /home/agent agent \
+    && AGENT_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x64" || echo "arm64") \
+    && curl -fsSL "https://download.agent.dev.azure.com/agent/${AGENT_VERSION}/vsts-agent-linux-${AGENT_ARCH}-${AGENT_VERSION}.tar.gz" | tar -xz \
+    && ./bin/installdependencies.sh \
+    && chown -R agent:agent /azp /home/agent
 
 # ============================================================================
 # Stage 1: COMMON - Add sudo (100% of profiles use this)
@@ -78,9 +82,10 @@ FROM base AS common
 # This allows the agent user to execute commands with sudo without password prompts.
 # This is a security trade-off for CI/CD runner functionality.
 RUN apt-get update && apt-get install -y --no-install-recommends sudo \
-    && apt clean \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
-    && echo "%agent ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/agent
+    && echo "%agent ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/agent \
+    && chmod 0440 /etc/sudoers.d/agent
 
 # ============================================================================
 # Stage 2: DOCKER-TOOLS - Add Docker + common tools (80% of profiles)
@@ -88,18 +93,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends sudo \
 # ============================================================================
 FROM common AS docker-tools
 
+ARG TARGETARCH
+
 # Install Docker and jq
 RUN apt-get update && apt-get install -y --no-install-recommends \
         docker.io \
         jq \
-    && apt clean \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # Install YQ - https://github.com/mikefarah/yq
-RUN ARCH=$([ "$TARGETARCH" = "amd64" ] && echo "amd64" || echo "arm64") && \
-    curl -sLO "https://github.com/mikefarah/yq/releases/download/v$(curl -sI https://github.com/mikefarah/yq/releases/latest | grep '^location:' | grep -Eo '[0-9]+[.][0-9]+[.][0-9]+')/yq_linux_${ARCH}" \
-    && install -o root -g root -m 0755 yq_linux_${ARCH} /usr/local/bin/yq \
-    && rm -f yq_linux_${ARCH}
+RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
+    && YQ_VERSION=$(curl -fsSI https://github.com/mikefarah/yq/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') \
+    && test -n "${YQ_VERSION}" \
+    && curl -fsSLO "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${ARCH}" \
+    && install -o root -g root -m 0755 "yq_linux_${ARCH}" /usr/local/bin/yq \
+    && rm -f "yq_linux_${ARCH}"
 
 # ============================================================================
 # Stage 3a: K8S-TOOLS - Add Kubernetes tools (40% of profiles)
@@ -107,21 +116,27 @@ RUN ARCH=$([ "$TARGETARCH" = "amd64" ] && echo "amd64" || echo "arm64") && \
 # ============================================================================
 FROM docker-tools AS k8s-tools
 
+ARG TARGETARCH
+
 # Install Kubectl - https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
-RUN ARCH=$([ "$TARGETARCH" = "amd64" ] && echo "amd64" || echo "arm64") && \
-    curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/${ARCH}/kubectl" \
+RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
+    && KUBECTL_VERSION=$(curl -fsSL https://dl.k8s.io/release/stable.txt) \
+    && test -n "${KUBECTL_VERSION}" \
+    && curl -fsSLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" \
     && install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl \
     && rm -f kubectl
 
 # Install Kubelogin https://github.com/Azure/kubelogin/releases
-RUN ARCH=$([ "$TARGETARCH" = "amd64" ] && echo "amd64" || echo "arm64") && \
-    curl -sLO "https://github.com/Azure/kubelogin/releases/download/v$(curl -sI https://github.com/Azure/kubelogin/releases/latest | grep '^location:' | grep -Eo '[0-9]+[.][0-9]+[.][0-9]+')/kubelogin-linux-${ARCH}.zip" \
-    && unzip -j kubelogin-linux-${ARCH}.zip \
+RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
+    && KUBELOGIN_VERSION=$(curl -fsSI https://github.com/Azure/kubelogin/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') \
+    && test -n "${KUBELOGIN_VERSION}" \
+    && curl -fsSLO "https://github.com/Azure/kubelogin/releases/download/v${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip" \
+    && unzip -j "kubelogin-linux-${ARCH}.zip" \
     && install -o root -g root -m 0755 kubelogin /usr/local/bin/kubelogin \
-    && rm -f kubelogin-linux-${ARCH}.zip kubelogin
+    && rm -f "kubelogin-linux-${ARCH}.zip" kubelogin
 
 # Install Kustomize https://kubectl.docs.kubernetes.io/installation/kustomize/
-RUN curl -sLf "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" -o /tmp/install_kustomize.sh \
+RUN curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" -o /tmp/install_kustomize.sh \
     && bash /tmp/install_kustomize.sh \
     && install -o root -g root -m 0755 kustomize /usr/local/bin/kustomize \
     && rm -f kustomize /tmp/install_kustomize.sh
@@ -130,8 +145,8 @@ RUN curl -sLf "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/maste
 RUN curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey | gpg --dearmor | tee /usr/share/keyrings/helm.gpg > /dev/null \
     && echo "deb [signed-by=/usr/share/keyrings/helm.gpg] https://packages.buildkite.com/helm-linux/helm-debian/any/ any main" > /etc/apt/sources.list.d/helm-stable-debian.list \
     && apt-get update \
-    && apt-get install -y helm \
-    && apt clean \
+    && apt-get install -y --no-install-recommends helm \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # ============================================================================
@@ -140,17 +155,20 @@ RUN curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey | gp
 # ============================================================================
 FROM docker-tools AS cloud-tools
 
+ARG TARGETARCH
+
 # Install AWS CLI (official installer for Ubuntu 24.04+)
-RUN curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip" && \
-    unzip awscliv2.zip && \
-    ./aws/install && \
-    rm -rf awscliv2.zip aws
+RUN AWS_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x86_64" || echo "aarch64") \
+    && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}.zip" -o "awscliv2.zip" \
+    && unzip -q awscliv2.zip \
+    && ./aws/install \
+    && rm -rf awscliv2.zip aws
 
 # Install latest Azure CLI https://learn.microsoft.com/cli/azure/install-azure-cli-linux
-RUN curl -sLS "https://aka.ms/InstallAzureCLIDeb" -o /tmp/install-azure-cli.sh \
+RUN curl -fsSL "https://aka.ms/InstallAzureCLIDeb" -o /tmp/install-azure-cli.sh \
     && bash /tmp/install-azure-cli.sh \
-    && rm /tmp/install-azure-cli.sh \
-    && apt clean \
+    && rm -f /tmp/install-azure-cli.sh \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && az config set extension.use_dynamic_install=yes_without_prompt \
     && az extension add --name azure-devops \
@@ -167,12 +185,12 @@ FROM cloud-tools AS iac-tools
 # OpenTofu: https://opentofu.org/docs/intro/install/
 # Terraspace: https://terraspace.cloud/docs/install/ (amd64 only)
 ARG TARGETARCH
-RUN curl -sL https://apt.releases.hashicorp.com/gpg | gpg --dearmor -o /usr/share/keyrings/terraform-archive-keyring.gpg \
+RUN curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor -o /usr/share/keyrings/terraform-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/terraform-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" > /etc/apt/sources.list.d/terraform.list \
     && curl -fsSL https://packages.opentofu.org/opentofu/tofu/gpgkey | gpg --dearmor -o /usr/share/keyrings/opentofu-archive-keyring.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/opentofu-archive-keyring.gpg] https://packages.opentofu.org/opentofu/tofu/any/ any main" > /etc/apt/sources.list.d/opentofu.list \
     && if [ "${TARGETARCH}" = "amd64" ]; then \
-        curl -sL https://apt.boltops.com/boltops-key.public | gpg --dearmor -o /usr/share/keyrings/boltops-archive-keyring.gpg \
+        curl -fsSL https://apt.boltops.com/boltops-key.public | gpg --dearmor -o /usr/share/keyrings/boltops-archive-keyring.gpg \
         && echo "deb [signed-by=/usr/share/keyrings/boltops-archive-keyring.gpg] https://apt.boltops.com stable main" > /etc/apt/sources.list.d/boltops.list; \
     fi \
     && apt-get update \
@@ -186,15 +204,18 @@ RUN curl -sL https://apt.releases.hashicorp.com/gpg | gpg --dearmor -o /usr/shar
 # ============================================================================
 FROM iac-tools AS pwsh-tools
 
+ARG TARGETARCH
+
 # Install latest PowerShell https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux
-RUN PWSH_VERSION=$(curl -sI https://github.com/PowerShell/PowerShell/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') && \
-    PWSH_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x64" || echo "arm64") && \
-    curl -sLO https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz && \
-    mkdir -p /opt/microsoft/powershell/7 && \
-    tar -xzf ./powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz -C /opt/microsoft/powershell/7 && \
-    chmod +x /opt/microsoft/powershell/7/pwsh && \
-    ln -s /opt/microsoft/powershell/7/pwsh /usr/bin/pwsh && \
-    rm powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz
+RUN PWSH_VERSION=$(curl -fsSI https://github.com/PowerShell/PowerShell/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') \
+    && test -n "${PWSH_VERSION}" \
+    && PWSH_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x64" || echo "arm64") \
+    && curl -fsSLO "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz" \
+    && mkdir -p /opt/microsoft/powershell/7 \
+    && tar -xzf "./powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz" -C /opt/microsoft/powershell/7 \
+    && chmod +x /opt/microsoft/powershell/7/pwsh \
+    && ln -s /opt/microsoft/powershell/7/pwsh /usr/bin/pwsh \
+    && rm -f "powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz"
 
 # Install latest Azure Powershell Modules https://learn.microsoft.com/powershell/azure/install-azps-linux
 RUN pwsh -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Install-Module -Name Az -Repository PSGallery -Scope AllUsers -Force;"
@@ -220,50 +241,40 @@ COPY --from=k8s-tools /usr/bin/helm /usr/local/bin/helm
 
 # Profile: minimal (only base + sudo)
 FROM common AS minimal
-COPY --chmod=0755 ./start.sh .
-COPY --chmod=0755 ./test-tools.sh .
-RUN useradd -m -d /home/agent agent \
-    && chown -R agent:agent /azp /home/agent
+COPY --chown=agent:agent --chmod=0755 ./start.sh .
+COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: k8s (docker-tools + k8s components)
 FROM k8s-tools AS k8s
-COPY --chmod=0755 ./start.sh .
-COPY --chmod=0755 ./test-tools.sh .
-RUN useradd -m -d /home/agent agent \
-    && chown -R agent:agent /azp /home/agent
+COPY --chown=agent:agent --chmod=0755 ./start.sh .
+COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: iac (docker-tools + cloud-tools + iac-tools)
 FROM iac-tools AS iac
-COPY --chmod=0755 ./start.sh .
-COPY --chmod=0755 ./test-tools.sh .
-RUN useradd -m -d /home/agent agent \
-    && chown -R agent:agent /azp /home/agent
+COPY --chown=agent:agent --chmod=0755 ./start.sh .
+COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: iac-pwsh (iac + powershell)
 FROM pwsh-tools AS iac-pwsh
-COPY --chmod=0755 ./start.sh .
-COPY --chmod=0755 ./test-tools.sh .
-RUN useradd -m -d /home/agent agent \
-    && chown -R agent:agent /azp /home/agent
+COPY --chown=agent:agent --chmod=0755 ./start.sh .
+COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: full (everything - k8s + iac + powershell)
 FROM full-tools AS full
-COPY --chmod=0755 ./start.sh .
-COPY --chmod=0755 ./test-tools.sh .
-RUN useradd -m -d /home/agent agent \
-    && chown -R agent:agent /azp /home/agent
+COPY --chown=agent:agent --chmod=0755 ./start.sh .
+COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 ENTRYPOINT [ "./start.sh" ]
