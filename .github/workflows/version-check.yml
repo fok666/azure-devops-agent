@@ -12,6 +12,7 @@ jobs:
   check-and-update-version:
     name: Check and Update Agent Version
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
@@ -21,8 +22,12 @@ jobs:
         run: |
           chmod +x ./checkAgentVersion.sh
           LATEST_VERSION=$(./checkAgentVersion.sh)
+          if [[ ! "$LATEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: Invalid or empty latest version fetched: '${LATEST_VERSION}'" >&2
+            exit 1
+          fi
           echo "Latest agent version: $LATEST_VERSION"
-          echo "version=$LATEST_VERSION" >> $GITHUB_OUTPUT
+          echo "version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Get current AGENT_VERSION variable
         id: current
@@ -31,7 +36,7 @@ jobs:
         run: |
           CURRENT_VERSION=$(gh variable get AGENT_VERSION 2>/dev/null || echo "not set")
           echo "Current AGENT_VERSION: $CURRENT_VERSION"
-          echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+          echo "version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Update AGENT_VERSION variable if needed
         if: steps.check.outputs.version != steps.current.outputs.version
