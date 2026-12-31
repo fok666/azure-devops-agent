@@ -89,6 +89,16 @@ docker pull ghcr.io/fok666/azure-devops-agent:latest-minimal
 docker pull ghcr.io/fok666/azure-devops-agent:latest-k8s
 ```
 
+## Ecosystem & Automated Infrastructure Deployment
+
+This image repository is part of the [`fok666/selfhosted-devops`](https://github.com/fok666/selfhosted-devops) ecosystem. Instead of provisioning hosts manually, you can deploy this image with **dynamic scale-to-zero** across AWS, Azure, Kubernetes, or Docker Compose:
+
+- **Interactive Stack Builder:** [Configure Azure DevOps Agent Stack ↗](https://fok666.github.io/selfhosted-devops/?runner=azure-devops-agent&source=fok666&profile=iac)
+- **Kubernetes Scale-to-Zero (KEDA ScaledJob):** [Configure KEDA Manifest ↗](https://fok666.github.io/selfhosted-devops/?runner=azure-devops-agent&source=fok666&profile=k8s&target=kubernetes&s2z=1&ephemeral=1) · Templates in [`selfhosted-devops/kubernetes/azure-devops-agent`](https://github.com/fok666/selfhosted-devops/tree/main/kubernetes/azure-devops-agent)
+- **AWS EC2 Auto Scaling Group (Spot):** [`selfhosted-devops/aws/azure-devops-agent`](https://github.com/fok666/selfhosted-devops/tree/main/aws/azure-devops-agent)
+- **Azure VM Scale Sets (Spot):** [`selfhosted-devops/azure/azure-devops-agent`](https://github.com/fok666/selfhosted-devops/tree/main/azure/azure-devops-agent)
+- **AI-Safe Adoption:** See [`selfhosted-devops/AGENTS.md`](https://github.com/fok666/selfhosted-devops/blob/main/AGENTS.md) and [`llms.txt`](https://fok666.github.io/selfhosted-devops/llms.txt).
+
 
 # References
 
