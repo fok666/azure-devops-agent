@@ -69,7 +69,7 @@ base (Ubuntu 24.04 + Azure DevOps Agent)
                         └── full  ← PROFILE
 ```
 
-The Azure Pipelines agent binary is extracted from the Microsoft download CDN and `installdependencies.sh` is called during the `base` stage — do not move this to a later stage.
+The Azure Pipelines agent binary is extracted from the Microsoft download CDN and `installdependencies.sh` is called during the `base` stage; do not move this to a later stage.
 
 ## Common Commands
 
@@ -104,7 +104,7 @@ docker exec <CONTAINER> /azp/test-tools.sh
 - **ARG scope**: re-declare `ARG TARGETARCH` in any stage that references it; Azure Pipelines agent uses `x64` for amd64
 - **Version pinning**: all tool versions are controlled via `ARG` at the top of the `base` stage
 - **Cleanup**: always end `RUN` blocks that call `apt-get` with `&& apt clean && rm -rf /var/lib/apt/lists/*`
-- **WORKDIR**: the agent is installed to `/azp`; do not change — `start.sh` relies on it
+- **WORKDIR**: the agent is installed to `/azp`; do not change; `start.sh` relies on it
 - **Azure CLI**: always install the `azure-devops` and `resource-graph` extensions after Azure CLI installation
 
 ```dockerfile
@@ -120,12 +120,12 @@ RUN AGENT_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x64" || echo "arm64") &&
 - Validate all required parameters before using them; print `USAGE_HELP` and `exit 1` on failure
 - AZP URL validation: must match `^https://dev\.azure\.com/[^/]+/?$`
 - Auto-detect CPU count; cap CPUs per agent at 2 (`MAX_CPU=$((CPU_COUNT > 1 ? 2 : 1))`)
-- Use `jq` to safely construct JSON payloads — never string-concatenate JSON
+- Use `jq` to safely construct JSON payloads; never string-concatenate JSON
 - Agent PAT is short-lived after first use for registration; `stop.sh` handles deregistration
 
 ### Workflow Guidelines
 
-- Use specific action versions (`@v6`, `@v4`, etc.) — never `@latest`
+- Use specific action versions (`@v6`, `@v4`, etc.); never `@latest`
 - Set `timeout-minutes` on all jobs
 - Use `>> $GITHUB_OUTPUT` (not `set-output`) for step outputs
 - Matrix strategy for profiles and platforms:
@@ -172,8 +172,8 @@ When adding a new tool, add a corresponding guarded test block to `test-tools.sh
 
 ## Common Pitfalls
 
-- **TARGETARCH vs agent arch**: Azure Pipelines agent archives use `x64` (not `amd64`) — always map with `$([ "${TARGETARCH}" = "amd64" ] && echo "x64" || echo "arm64")`
-- **AZP URL format**: must be exactly `https://dev.azure.com/<org>` — trailing slashes and FQDN variants will fail validation
+- **TARGETARCH vs agent arch**: Azure Pipelines agent archives use `x64` (not `amd64`); always map with `$([ "${TARGETARCH}" = "amd64" ] && echo "x64" || echo "arm64")`
+- **AZP URL format**: must be exactly `https://dev.azure.com/<org>`; trailing slashes and FQDN variants will fail validation
 - **PAT scopes**: the PAT used for `run.sh` needs at minimum **Agent Pools (Read & manage)** scope
 - **Layer order**: put the heaviest stable layers earliest (AWS CLI, Azure CLI before Terraform)
 - **Do not add tools to `base`**: the base stage is 100% shared; tool installation belongs in dedicated intermediate stages
@@ -192,11 +192,11 @@ When adding a new tool, add a corresponding guarded test block to `test-tools.sh
 
 ## Security Considerations
 
-- Never open SSH in Docker images — access via `docker exec` or Azure Bastion
+- Never open SSH in Docker images; access via `docker exec` or Azure Bastion
 - `NOPASSWD:ALL` sudo is a conscious trade-off for CI/CD automation; document any changes
 - Use `--no-install-recommends` in all `apt-get install` calls to minimize attack surface
 - Prefer downloading binaries from official Microsoft/AWS/HashiCorp sources over third-party PPAs
-- All tokens must come from environment variables or GitHub Secrets — never bake them into images
+- All tokens must come from environment variables or GitHub Secrets; never bake them into images
 - Rotate Azure DevOps PATs regularly; short-lived tokens are recommended
 
 ## References

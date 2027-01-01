@@ -18,7 +18,7 @@ This document describes the multi-stage Docker build architecture used for creat
 
 ```mermaid
 graph TD
-    A[base<br/>Ubuntu 24.04 + Agent/Runner<br/>~500 MB<br/>100% shared] --> B[common<br/>+ sudo<br/>~50 MB<br/>100% shared]
+    A[base<br/>Ubuntu 26.04 + Agent/Runner<br/>~500 MB<br/>100% shared] --> B[common<br/>+ sudo<br/>~50 MB<br/>100% shared]
     
     B --> C[docker-tools<br/>+ docker, jq, yq<br/>~100 MB<br/>80% shared]
     
@@ -61,7 +61,7 @@ graph TD
 
 | Stage | Base | Added Components | Size | Profiles Using | Reuse % |
 |-------|------|------------------|------|----------------|---------|
-| **base** | Ubuntu 24.04 | Base dependencies + Agent/Runner | ~500 MB | All (5/5) | 100% |
+| **base** | Ubuntu 26.04 | Base dependencies + Agent/Runner | ~500 MB | All (5/5) | 100% |
 | **common** | base | sudo | +50 MB | All (5/5) | 100% |
 | **docker-tools** | common | docker, jq, yq | +100 MB | 4/5 | 80% |
 | **k8s-tools** | docker-tools | kubectl, kubelogin, kustomize, helm | +200 MB | 2/5 | 40% |
@@ -439,15 +439,3 @@ This trade-off enables CI/CD automation but should be understood in your securit
 3. **Security scanning tools**: Trivy, Grype, Snyk
 4. **Monitoring agents**: Prometheus, Datadog
 5. **Base image variants**: Alpine, Debian alternatives
-
-## Conclusion
-
-The multi-stage build architecture provides:
-
-- ✅ **Significant performance improvements** (40-67% faster builds)
-- ✅ **Reduced resource consumption** (55% less cache storage)
-- ✅ **Better maintainability** (clear component separation)
-- ✅ **Flexible deployment options** (5 optimized profiles)
-- ✅ **Zero size penalty** (final images unchanged)
-
-This design enables efficient, scalable CI/CD runner deployments across multiple cloud providers and use cases.
