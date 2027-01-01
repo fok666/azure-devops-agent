@@ -77,15 +77,19 @@ RUN useradd -m -d /home/agent agent \
 # ============================================================================
 FROM base AS common
 
+ARG ALLOW_SUDO=true
+
 # Install sudo
-# SECURITY NOTE: NOPASSWD:ALL is configured for CI/CD automation purposes.
-# This allows the agent user to execute commands with sudo without password prompts.
-# This is a security trade-off for CI/CD runner functionality.
+# SECURITY NOTE: NOPASSWD:ALL is configured for CI/CD automation purposes when
+# ALLOW_SUDO=true (default). Build with --build-arg ALLOW_SUDO=false to omit
+# /etc/sudoers.d/agent and produce a zero-sudo image.
 RUN apt-get update && apt-get install -y --no-install-recommends sudo \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
-    && echo "%agent ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/agent \
-    && chmod 0440 /etc/sudoers.d/agent
+    && if [ "$ALLOW_SUDO" = "true" ]; then \
+        echo "%agent ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/agent \
+        && chmod 0440 /etc/sudoers.d/agent; \
+    fi
 
 # ============================================================================
 # Stage 2: DOCKER-TOOLS - Add Docker + common tools (80% of profiles)
