@@ -34,6 +34,10 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   packages: write
@@ -172,8 +176,9 @@ jobs:
           image-ref: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }}
           format: 'sarif'
           output: 'trivy-results-${{ matrix.profile }}-${{ matrix.platform }}.sarif'
-          severity: 'CRITICAL'
-          scanners: 'vuln'
+          exit-code: '0'
+          severity: 'HIGH,CRITICAL'
+          scanners: 'vuln,secret'
           ignore-unfixed: true
         continue-on-error: true
 
@@ -190,8 +195,8 @@ jobs:
           image-ref: ${{ env.REGISTRY_IMAGE }}:test-${{ matrix.profile }}-${{ matrix.platform }}
           format: 'table'
           exit-code: '0'
-          severity: 'CRITICAL'
-          scanners: 'vuln'
+          severity: 'HIGH,CRITICAL'
+          scanners: 'vuln,secret'
           ignore-unfixed: true
         continue-on-error: true
 
@@ -327,6 +332,10 @@ jobs:
     timeout-minutes: 30
     needs: [extract-versions, build-push]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     strategy:
       matrix:
         profile: [full, minimal, k8s, iac, iac-pwsh]
@@ -400,6 +409,22 @@ jobs:
               -t "${{ env.GHCR_IMAGE }}:latest" \
               "$MANIFEST_TAG"
           fi
+
+      - name: Install Cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3.8.1
+
+      - name: Sign multi-arch manifest with Cosign
+        if: github.event_name != 'pull_request'
+        run: |
+          MANIFEST_TAG="${{ env.GHCR_IMAGE }}:${{ needs.extract-versions.outputs.agent }}-ubuntu${{ needs.extract-versions.outputs.os }}-${{ matrix.profile }}"
+          DIGEST=$(docker buildx imagetools inspect --format '{{json .Manifest.Digest}}' "$MANIFEST_TAG" | tr -d '"')
+          if [ -z "$DIGEST" ]; then
+            echo "✗ Failed to resolve manifest digest for $MANIFEST_TAG"
+            exit 1
+          fi
+          echo "Signing ${{ env.GHCR_IMAGE }}@${DIGEST}..."
+          cosign sign --yes "${{ env.GHCR_IMAGE }}@${DIGEST}"
 
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
