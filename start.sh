@@ -50,12 +50,21 @@ cleanup() {
   if [ -e config.sh ] && [ -f "$AZP_TOKEN_FILE" ]; then
     print_header "Cleanup. Removing Azure Pipelines agent..."
 
-    # If the agent has running jobs, configuration removal will fail; retry until idle.
-    while true; do
-      ./config.sh remove --unattended --auth PAT --token "$(cat "$AZP_TOKEN_FILE")" && break
+    # If the agent has running jobs, configuration removal will fail; retry up to 3 times.
+    local max_retries=3
+    local attempt=1
+    while [ "$attempt" -le "$max_retries" ]; do
+      if ./config.sh remove --unattended --auth PAT --token "$(cat "$AZP_TOKEN_FILE")"; then
+        break
+      fi
 
-      echo "Retrying in 30 seconds..."
-      sleep 30
+      if [ "$attempt" -lt "$max_retries" ]; then
+        echo "Retrying in 10 seconds (attempt ${attempt}/${max_retries})..."
+        sleep 10
+      else
+        echo 1>&2 "warning: failed to remove agent after ${max_retries} attempts; exiting cleanup."
+      fi
+      attempt=$((attempt + 1))
     done
   fi
 
@@ -88,8 +97,13 @@ trap 'cleanup; exit 0' EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
+RUN_ARGS=("$@")
+if [ "${AZP_ONCE:-}" = "true" ] || [ "${AZP_ONCE:-}" = "1" ]; then
+  RUN_ARGS+=("--once")
+fi
+
 # Run in background + wait so Bash can handle SIGTERM/SIGINT traps during docker stop.
-# Running with --once at the end will shut down the agent after one job is executed.
-./run.sh "$@" &
+# Running with --once (or AZP_ONCE=true|1) will shut down the agent after one job is executed.
+./run.sh "${RUN_ARGS[@]}" &
 AGENT_PID=$!
 wait "$AGENT_PID"

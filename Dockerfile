@@ -245,6 +245,8 @@ COPY --chown=agent:agent --chmod=0755 ./start.sh .
 COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: k8s (docker-tools + k8s components)
@@ -253,6 +255,8 @@ COPY --chown=agent:agent --chmod=0755 ./start.sh .
 COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: iac (docker-tools + cloud-tools + iac-tools)
@@ -261,6 +265,8 @@ COPY --chown=agent:agent --chmod=0755 ./start.sh .
 COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: iac-pwsh (iac + powershell)
@@ -269,6 +275,8 @@ COPY --chown=agent:agent --chmod=0755 ./start.sh .
 COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: full (everything - k8s + iac + powershell)
@@ -277,4 +285,6 @@ COPY --chown=agent:agent --chmod=0755 ./start.sh .
 COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]

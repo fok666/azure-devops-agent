@@ -32,7 +32,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build the Docker image
-        run: docker build . --file Dockerfile --target full --build-arg AGENT_VERSION="${{ inputs.agent_version }}" --tag "fok666/azuredevops:$(date +%s)" --tag fok666/azuredevops:latest
+        env:
+          AGENT_VERSION: ${{ inputs.agent_version }}
+        run: docker build . --file Dockerfile --target full --build-arg AGENT_VERSION="${AGENT_VERSION}" --tag "fok666/azuredevops:$(date +%s)" --tag fok666/azuredevops:latest
 
       - name: Update progress
         uses: port-labs/port-github-action@v1
