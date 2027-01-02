@@ -374,7 +374,7 @@ jobs:
 
       - name: Install Cosign
         if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v3.8.1
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign multi-arch manifest with Cosign
         if: github.event_name != 'pull_request'
