@@ -14,7 +14,7 @@ else
 fi
 AZP_POOL="${4:-${AZP_POOL:-Default}}"
 AGENT_COUNT="${5:-}"
-DOCKER_PRIVILEGED="${DOCKER_PRIVILEGED:-true}"
+DOCKER_PRIVILEGED="${DOCKER_PRIVILEGED:-false}"
 
 USAGE_HELP="Usage: $0 <AGENT_IMAGE> <AZP_URL> [AZP_TOKEN] [AZP_POOL] [AGENT_COUNT]
 
@@ -30,7 +30,7 @@ Parameters:
   AGENT_COUNT     - Number of agent instances (default: auto-detect from CPU count)
 
 Environment variables:
-  DOCKER_PRIVILEGED - Set to 'false' to run without --privileged (default: 'true')
+  DOCKER_PRIVILEGED - Set to 'true' to run with --privileged (default: 'false')
 
 Example:
   export AZP_TOKEN=\"****************\"
@@ -82,10 +82,19 @@ DOCKER_SOCK_PATH=${DOCKER_SOCK_PATH:-/var/run/docker.sock}
 AGENT_UID=$(docker run --rm --entrypoint id "$AGENT_IMAGE" -u 2>/dev/null || echo "")
 AGENT_GID=$(docker run --rm --entrypoint id "$AGENT_IMAGE" -g 2>/dev/null || echo "")
 
+# Detect Docker socket GID so the non-root agent user can access Docker without --privileged
+DOCKER_GID=""
+if [ -S "${DOCKER_SOCK_PATH}" ]; then
+  DOCKER_GID=$(stat -c '%g' "${DOCKER_SOCK_PATH}" 2>/dev/null || stat -f '%g' "${DOCKER_SOCK_PATH}" 2>/dev/null || true)
+fi
+
 DOCKER_EXTRA_ARGS=()
+if [ -n "$DOCKER_GID" ]; then
+  DOCKER_EXTRA_ARGS+=(--group-add "$DOCKER_GID")
+fi
 if [ "$DOCKER_PRIVILEGED" = "true" ]; then
   # SECURITY NOTE: --privileged mode grants extended privileges to the container.
-  # Set DOCKER_PRIVILEGED=false if your workloads do not require it.
+  # Leave DOCKER_PRIVILEGED=false unless your workloads explicitly require it.
   DOCKER_EXTRA_ARGS+=(--privileged)
 fi
 
