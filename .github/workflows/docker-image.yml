@@ -30,9 +30,14 @@ on:
   workflow_dispatch:
     inputs:
       AGENT_VERSION:
-        description: 'Agent version (e.g., 4.266.2). Leave empty to use repository variable or Dockerfile default.'
+        description: 'Agent version (e.g., 5.282.0). Leave empty to use repository variable or Dockerfile default.'
         required: false
         type: string
+      no_cache:
+        description: 'Bypass Buildx layer cache and pull fresh base image (for weekly OS/tool refresh builds).'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -252,6 +257,8 @@ jobs:
           context: .
           platforms: linux/${{ matrix.platform }}
           push: true
+          pull: true
+          no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.no_cache == true }}
           target: ${{ matrix.profile }}
           build-args: |
             AGENT_VERSION=${{ needs.extract-versions.outputs.agent }}

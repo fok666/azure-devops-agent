@@ -9,7 +9,7 @@
 FROM ubuntu:26.04 AS base
 
 ARG TARGETARCH
-ARG AGENT_VERSION=4.266.2
+ARG AGENT_VERSION=5.282.0
 
 LABEL org.opencontainers.image.source=https://github.com/fok666/azure-devops-agent
 LABEL org.opencontainers.image.description="Azure DevOps Self-Hosted Agent"
