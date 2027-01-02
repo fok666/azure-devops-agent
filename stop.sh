@@ -22,8 +22,9 @@ echo "Found ${#AGENT_CONTAINERS[@]} agent container(s): ${AGENT_CONTAINERS[*]}"
 echo ""
 
 # Stop all containers in parallel so multi-agent VMs complete within spot/VMSS termination windows
-echo "Sending graceful stop signal (30s timeout)..."
-docker stop -t 30 "${AGENT_CONTAINERS[@]}" > /dev/null 2>&1 || true
+STOP_TIMEOUT="${STOP_TIMEOUT:-90}"
+echo "Sending graceful stop signal (${STOP_TIMEOUT}s timeout)..."
+docker stop -t "${STOP_TIMEOUT}" "${AGENT_CONTAINERS[@]}" > /dev/null 2>&1 || true
 
 # Remove all containers
 echo "Removing agent containers..."

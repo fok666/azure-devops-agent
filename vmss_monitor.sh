@@ -6,7 +6,16 @@ set -euo pipefail
 # Reference: https://learn.microsoft.com/en-us/azure/virtual-machines/linux/scheduled-events
 
 METADATA_ENDPOINT='http://169.254.169.254/metadata/scheduledevents?api-version=2020-07-01'
-STOP_SCRIPT='/opt/stop.sh'
+STOP_SCRIPT="${STOP_SCRIPT:-/opt/stop.sh}"
+LOCK_FILE="${LOCK_FILE:-/var/lock/vmss-monitor.lock}"
+
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${LOCK_FILE}"
+  if ! flock -n 9; then
+    echo "Another vmss_monitor.sh instance is already running; skipping."
+    exit 0
+  fi
+fi
 
 echo "Checking for VMSS scheduled events..."
 
@@ -16,8 +25,8 @@ if ! EVENTS_JSON=$(curl -sf --connect-timeout 2 --max-time 5 "$METADATA_ENDPOINT
   exit 1
 fi
 
-# Extract all Terminate event IDs cleanly with jq
-ACK_PAYLOAD=$(echo "$EVENTS_JSON" | jq -c '{StartRequests: [.Events[]? | select(.EventType == "Terminate") | {EventId: .EventId}]}')
+# Extract all Terminate and Preempt (Spot eviction) event IDs cleanly with jq
+ACK_PAYLOAD=$(echo "$EVENTS_JSON" | jq -c '{StartRequests: [.Events[]? | select(.EventType == "Terminate" or .EventType == "Preempt") | {EventId: .EventId}]}')
 EVENT_COUNT=$(echo "$ACK_PAYLOAD" | jq '.StartRequests | length')
 
 if [ "$EVENT_COUNT" -gt 0 ]; then

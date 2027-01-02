@@ -77,12 +77,11 @@ RUN useradd -m -d /home/agent agent \
 # ============================================================================
 FROM base AS common
 
-ARG ALLOW_SUDO=true
+ARG ALLOW_SUDO=false
 
 # Install sudo
-# SECURITY NOTE: NOPASSWD:ALL is configured for CI/CD automation purposes when
-# ALLOW_SUDO=true (default). Build with --build-arg ALLOW_SUDO=false to omit
-# /etc/sudoers.d/agent and produce a zero-sudo image.
+# SECURITY NOTE: Passwordless sudo is disabled by default for least privilege.
+# Build with --build-arg ALLOW_SUDO=true only if your CI workloads explicitly require sudo.
 RUN apt-get update && apt-get install -y --no-install-recommends sudo \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
@@ -104,7 +103,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         docker.io \
         jq \
     && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && usermod -aG docker agent
 
 # Install YQ - https://github.com/mikefarah/yq
 RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
@@ -127,26 +127,33 @@ RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
     && KUBECTL_VERSION=$(curl -fsSL https://dl.k8s.io/release/stable.txt) \
     && test -n "${KUBECTL_VERSION}" \
     && curl -fsSLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" \
+    && curl -fsSLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl.sha256" \
+    && echo "$(cat kubectl.sha256)  kubectl" | sha256sum -c - \
     && install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl \
-    && rm -f kubectl
+    && rm -f kubectl kubectl.sha256
 
 # Install Kubelogin https://github.com/Azure/kubelogin/releases
 RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
     && KUBELOGIN_VERSION=$(curl -fsSI https://github.com/Azure/kubelogin/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') \
     && test -n "${KUBELOGIN_VERSION}" \
     && curl -fsSLO "https://github.com/Azure/kubelogin/releases/download/v${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip" \
+    && curl -fsSLO "https://github.com/Azure/kubelogin/releases/download/v${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip.sha256" \
+    && sha256sum -c "kubelogin-linux-${ARCH}.zip.sha256" \
     && unzip -j "kubelogin-linux-${ARCH}.zip" \
     && install -o root -g root -m 0755 kubelogin /usr/local/bin/kubelogin \
-    && rm -f "kubelogin-linux-${ARCH}.zip" kubelogin
+    && rm -f "kubelogin-linux-${ARCH}.zip" "kubelogin-linux-${ARCH}.zip.sha256" kubelogin
 
 # Install Kustomize https://kubectl.docs.kubernetes.io/installation/kustomize/
 RUN ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "amd64" || echo "arm64") \
     && KUSTOMIZE_VERSION=$(curl -fsSI https://github.com/kubernetes-sigs/kustomize/releases/latest | grep -i '^location:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+') \
     && test -n "${KUSTOMIZE_VERSION}" \
-    && curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/kustomize.tar.gz \
-    && tar -xzf /tmp/kustomize.tar.gz -C /tmp kustomize \
+    && KUSTOMIZE_TAR="kustomize_v${KUSTOMIZE_VERSION}_linux_${ARCH}.tar.gz" \
+    && curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/${KUSTOMIZE_TAR}" -o "/tmp/${KUSTOMIZE_TAR}" \
+    && curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/checksums.txt" -o /tmp/kustomize-checksums.txt \
+    && (cd /tmp && grep " ${KUSTOMIZE_TAR}\$" /tmp/kustomize-checksums.txt | sha256sum -c -) \
+    && tar -xzf "/tmp/${KUSTOMIZE_TAR}" -C /tmp kustomize \
     && install -o root -g root -m 0755 /tmp/kustomize /usr/local/bin/kustomize \
-    && rm -f /tmp/kustomize /tmp/kustomize.tar.gz
+    && rm -f /tmp/kustomize "/tmp/${KUSTOMIZE_TAR}" /tmp/kustomize-checksums.txt
 
 # Install HELM https://helm.sh/docs/intro/install/
 RUN curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey | gpg --dearmor | tee /usr/share/keyrings/helm.gpg > /dev/null \
@@ -172,14 +179,18 @@ RUN AWS_ARCH=$([ "${TARGETARCH}" = "amd64" ] && echo "x86_64" || echo "aarch64")
     && rm -rf awscliv2.zip aws
 
 # Install latest Azure CLI https://learn.microsoft.com/cli/azure/install-azure-cli-linux
+# Store CLI extensions in a shared directory so the non-root agent user can access them
+ENV AZURE_EXTENSION_DIR=/usr/local/share/azure-cli/cliextensions
 RUN curl -fsSL "https://aka.ms/InstallAzureCLIDeb" -o /tmp/install-azure-cli.sh \
     && bash /tmp/install-azure-cli.sh \
     && rm -f /tmp/install-azure-cli.sh \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p "${AZURE_EXTENSION_DIR}" \
     && az config set extension.use_dynamic_install=yes_without_prompt \
     && az extension add --name azure-devops \
-    && az extension add --name resource-graph
+    && az extension add --name resource-graph \
+    && chmod -R a+rX "${AZURE_EXTENSION_DIR}"
 
 # ============================================================================
 # Stage 4: IAC-TOOLS - Add IaC tools (60% of profiles)
@@ -253,7 +264,7 @@ COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
+    CMD ["bash", "-c", "grep -qa '[A]gent\\.Listener' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: k8s (docker-tools + k8s components)
@@ -263,7 +274,7 @@ COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
+    CMD ["bash", "-c", "grep -qa '[A]gent\\.Listener' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: iac (docker-tools + cloud-tools + iac-tools)
@@ -273,7 +284,7 @@ COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
+    CMD ["bash", "-c", "grep -qa '[A]gent\\.Listener' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: iac-pwsh (iac + powershell)
@@ -283,7 +294,7 @@ COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
+    CMD ["bash", "-c", "grep -qa '[A]gent\\.Listener' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]
 
 # Profile: full (everything - k8s + iac + powershell)
@@ -293,5 +304,5 @@ COPY --chown=agent:agent --chmod=0755 ./test-tools.sh .
 USER agent
 ENV AGENT_ALLOW_RUNASROOT="false"
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["bash", "-c", "grep -qaE '[A]gent\\.Listener|[s]tart\\.sh' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
+    CMD ["bash", "-c", "grep -qa '[A]gent\\.Listener' /proc/[0-9]*/cmdline 2>/dev/null || exit 1"]
 ENTRYPOINT [ "./start.sh" ]

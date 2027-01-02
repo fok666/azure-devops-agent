@@ -79,6 +79,17 @@ export VSO_AGENT_IGNORE=AZP_TOKEN,AZP_TOKEN_FILE
 # shellcheck source=/dev/null
 source ./env.sh
 
+on_exit() {
+  local rc=$?
+  cleanup
+  exit "$rc"
+}
+
+# Install signal/exit traps before configuration so termination during registration cleans up
+trap on_exit EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+
 print_header "1. Configuring Azure Pipelines agent..."
 
 ./config.sh --unattended \
@@ -92,10 +103,6 @@ print_header "1. Configuring Azure Pipelines agent..."
   --acceptTeeEula & wait $!
 
 print_header "2. Running Azure Pipelines agent..."
-
-trap 'cleanup; exit 0' EXIT
-trap 'cleanup; exit 130' INT
-trap 'cleanup; exit 143' TERM
 
 RUN_ARGS=("$@")
 if [ "${AZP_ONCE:-}" = "true" ] || [ "${AZP_ONCE:-}" = "1" ]; then
